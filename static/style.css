@@ -555,6 +555,15 @@ body {
     font-size: 0.9rem;
 }
 
+.version {
+    background: var(--bg-card);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    color: var(--accent-cyan);
+    border: 1px solid var(--border-color);
+}
+
 .footer-links {
     display: flex;
     gap: 20px;
