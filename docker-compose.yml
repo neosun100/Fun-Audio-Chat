@@ -1,0 +1,42 @@
+services:
+  fun-audio-chat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fun-audio-chat:latest
+    container_name: fun-audio-chat
+    restart: unless-stopped
+    ports:
+      - "${HOST_IP:-0.0.0.0}:${PORT:-8000}:8000"
+      - "${HOST_IP:-0.0.0.0}:${MCP_PORT:-8001}:8001"
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
+      - CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0}
+      - GPU_IDLE_TIMEOUT=${GPU_IDLE_TIMEOUT:-600}
+      - MODEL_PATH=/app/pretrained_models/Fun-Audio-Chat-8B
+      - TTS_MODEL_PATH=/app/pretrained_models/Fun-CosyVoice3-0.5B-2512
+      - TTS_GPU=${TTS_GPU:-0}
+      - PYTHONPATH=/app:/app/third_party/CosyVoice:/app/third_party/CosyVoice/third_party/Matcha-TTS
+    volumes:
+      - ./pretrained_models:/app/pretrained_models:ro
+      - ./saves:/app/saves
+      - ./output:/app/output
+      - ./logs:/app/logs
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "3"
