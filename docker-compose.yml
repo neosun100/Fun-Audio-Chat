@@ -7,10 +7,10 @@ services:
     container_name: fun-audio-chat
     restart: unless-stopped
     ports:
-      - "${PORT:-8000}:8000"
-      - "${MCP_PORT:-8001}:8001"
+      - "18000:8000"
+      - "18001:8001"
     environment:
-      - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
+      - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-2}
       - CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0}
       - GPU_IDLE_TIMEOUT=${GPU_IDLE_TIMEOUT:-600}
       - MODEL_PATH=/app/pretrained_models/Fun-Audio-Chat-8B
@@ -25,7 +25,7 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              count: all
+              device_ids: ["2"]
               capabilities: [gpu]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
