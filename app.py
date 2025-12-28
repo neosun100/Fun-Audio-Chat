@@ -165,8 +165,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-UPLOAD_FOLDER = Path('/app/uploads')
-OUTPUT_FOLDER = Path('/app/output')
+UPLOAD_FOLDER = Path(os.environ.get('UPLOAD_FOLDER', './uploads'))
+OUTPUT_FOLDER = Path(os.environ.get('OUTPUT_FOLDER', './output'))
 UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
 OUTPUT_FOLDER.mkdir(parents=True, exist_ok=True)
 

@@ -7,19 +7,17 @@ services:
     container_name: fun-audio-chat
     restart: unless-stopped
     ports:
-      - "${HOST_IP:-0.0.0.0}:${PORT:-8000}:8000"
-      - "${HOST_IP:-0.0.0.0}:${MCP_PORT:-8001}:8001"
+      - "${PORT:-8000}:8000"
+      - "${MCP_PORT:-8001}:8001"
     environment:
       - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
       - CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0}
       - GPU_IDLE_TIMEOUT=${GPU_IDLE_TIMEOUT:-600}
       - MODEL_PATH=/app/pretrained_models/Fun-Audio-Chat-8B
       - TTS_MODEL_PATH=/app/pretrained_models/Fun-CosyVoice3-0.5B-2512
-      - TTS_GPU=${TTS_GPU:-0}
-      - PYTHONPATH=/app:/app/third_party/CosyVoice:/app/third_party/CosyVoice/third_party/Matcha-TTS
+      - UPLOAD_FOLDER=/app/uploads
+      - OUTPUT_FOLDER=/app/output
     volumes:
-      - ./pretrained_models:/app/pretrained_models:ro
-      - ./saves:/app/saves
       - ./output:/app/output
       - ./logs:/app/logs
     deploy:
