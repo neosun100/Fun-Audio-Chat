@@ -283,18 +283,24 @@ function updateUI() {
         modeGroupLabels[1].textContent = t('extendedMode');
     }
     
-    // Mode
+    // Mode tabs - update each button's text span
     document.querySelector('.mode-title').textContent = t('selectMode');
-    const modeTabs = document.querySelectorAll('.mode-tab span:last-child');
-    if (modeTabs.length >= 7) {
-        modeTabs[0].textContent = t('speechToText');
-        modeTabs[1].textContent = t('speechToSpeech');
-        modeTabs[2].textContent = t('functionCalling');
-        modeTabs[3].textContent = t('asrTranscribe');
-        modeTabs[4].textContent = t('audioUnderstanding');
-        modeTabs[5].textContent = t('translate');
-        modeTabs[6].textContent = t('summarize');
-    }
+    const modeButtons = document.querySelectorAll('.mode-tab');
+    modeButtons.forEach(btn => {
+        const mode = btn.dataset.mode;
+        const textSpan = btn.querySelector('span:last-child');
+        if (!textSpan) return;
+        
+        switch(mode) {
+            case 's2t': textSpan.textContent = t('speechToText'); break;
+            case 's2s': textSpan.textContent = t('speechToSpeech'); break;
+            case 'fc': textSpan.textContent = t('functionCalling'); break;
+            case 'asr': textSpan.textContent = t('asrTranscribe'); break;
+            case 'understand': textSpan.textContent = t('audioUnderstanding'); break;
+            case 'translate': textSpan.textContent = t('translate'); break;
+            case 'summarize': textSpan.textContent = t('summarize'); break;
+        }
+    });
     
     // Upload
     document.querySelector('.upload-text').textContent = t('dropAudio');
