@@ -61,12 +61,16 @@ const i18n = {
         understandingOptions: 'Understanding Options',
         questionAboutAudio: 'Question about the audio',
         questionHint: 'Ask a specific question about the audio content',
+        questionPlaceholder: 'e.g., What is the main topic? What emotion is expressed?',
         
         // S2T Options
         s2tOptions: 'S2T Options',
         additionalInstruction: 'Additional Instruction (Optional)',
         instructionPlaceholder: 'e.g., Summarize briefly, Translate to Chinese, Answer in 50 words...',
         instructionHint: 'Add specific instructions to control output',
+        
+        // S2T Options
+        s2tOptions: 'S2T Options',
         
         // S2S Options
         s2sOptions: 'S2S Options',
@@ -168,6 +172,7 @@ const i18n = {
         understandingOptions: '理解选项',
         questionAboutAudio: '关于音频的问题',
         questionHint: '针对音频内容提出具体问题',
+        questionPlaceholder: '例如：主要话题是什么？表达了什么情感？',
         
         // S2T Options
         s2tOptions: '语音转文本选项',
@@ -352,6 +357,12 @@ function updateOptionLabels() {
         if (label.textContent.includes('Generate Audio') || label.textContent.includes('生成语音')) {
             label.textContent = t('generateAudio');
         }
+        if (forId === 'targetLang') {
+            label.textContent = t('targetLanguage');
+        }
+        if (forId === 'question') {
+            label.textContent = t('questionAboutAudio');
+        }
     });
     
     // Update hints
@@ -381,6 +392,17 @@ function updateOptionLabels() {
             case 'toolsDef':
                 hint.textContent = t('toolDefinitionsHint');
                 break;
+            case 'targetLang':
+                hint.textContent = t('targetLanguageHint');
+                break;
+            case 'question':
+                hint.textContent = t('questionHint');
+                break;
+        }
+        
+        // Handle hints after toggle switch
+        if (hint.previousElementSibling?.classList?.contains('toggle-switch')) {
+            hint.textContent = t('generateAudioHint');
         }
     });
     
@@ -388,14 +410,21 @@ function updateOptionLabels() {
     const instruction = document.getElementById('instruction');
     if (instruction) instruction.placeholder = t('instructionPlaceholder');
     
+    const question = document.getElementById('question');
+    if (question) question.placeholder = t('questionPlaceholder');
+    
     // Update section headers for mode-specific options
     const s2tHeader = document.querySelector('#s2tSection .section-header span:first-child');
     const s2sHeader = document.querySelector('#s2sSection .section-header span:first-child');
     const fcHeader = document.querySelector('#fcSection .section-header span:first-child');
+    const translateHeader = document.querySelector('#translateSection .section-header span:first-child');
+    const understandHeader = document.querySelector('#understandSection .section-header span:first-child');
     
     if (s2tHeader) s2tHeader.innerHTML = '📝 ' + t('s2tOptions');
     if (s2sHeader) s2sHeader.innerHTML = '🗣️ ' + t('s2sOptions');
     if (fcHeader) fcHeader.innerHTML = '⚡ ' + t('fcOptions');
+    if (translateHeader) translateHeader.innerHTML = '🌐 ' + t('translateOptions');
+    if (understandHeader) understandHeader.innerHTML = '🧠 ' + t('understandingOptions');
 }
 
 // Export for use in app.js
