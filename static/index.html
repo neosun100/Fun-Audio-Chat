@@ -93,19 +93,101 @@
             </div>
         </div>
 
-        <!-- Options Panel -->
+        <!-- Advanced Options Panel -->
         <div class="options-card" id="optionsPanel">
-            <div class="option-group" id="s2tOptions">
-                <label class="option-label">Additional Instruction (Optional)</label>
-                <input type="text" class="option-input" id="instruction" placeholder="e.g., Summarize this audio, Translate to English...">
+            <!-- Common Options -->
+            <div class="options-section">
+                <div class="section-header" onclick="toggleSection('commonOptions')">
+                    <span>⚙️ Generation Settings</span>
+                    <span class="toggle-icon" id="commonOptionsIcon">▼</span>
+                </div>
+                <div class="section-content" id="commonOptions">
+                    <div class="option-row">
+                        <div class="option-group half">
+                            <label class="option-label">Max Tokens</label>
+                            <input type="number" class="option-input" id="maxTokens" value="512" min="64" max="4096">
+                            <span class="option-hint">Controls output length (64-4096)</span>
+                        </div>
+                        <div class="option-group half">
+                            <label class="option-label">Temperature</label>
+                            <input type="number" class="option-input" id="temperature" value="0.8" min="0" max="2" step="0.1">
+                            <span class="option-hint">Creativity (0=deterministic, 2=random)</span>
+                        </div>
+                    </div>
+                    <div class="option-row">
+                        <div class="option-group half">
+                            <label class="option-label">Top P</label>
+                            <input type="number" class="option-input" id="topP" value="0.9" min="0" max="1" step="0.05">
+                            <span class="option-hint">Nucleus sampling (0.1-1.0)</span>
+                        </div>
+                        <div class="option-group half">
+                            <label class="option-label">Repetition Penalty</label>
+                            <input type="number" class="option-input" id="repetitionPenalty" value="1.2" min="1" max="2" step="0.1">
+                            <span class="option-hint">Avoid repetition (1.0-2.0)</span>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <div class="option-group hidden" id="s2sOptions">
-                <label class="option-label">Max Tokens</label>
-                <input type="number" class="option-input" id="maxTokens" value="2048" min="128" max="4096">
+
+            <!-- System Prompt -->
+            <div class="options-section">
+                <div class="section-header" onclick="toggleSection('promptOptions')">
+                    <span>📝 System Prompt</span>
+                    <span class="toggle-icon" id="promptOptionsIcon">▶</span>
+                </div>
+                <div class="section-content collapsed" id="promptOptions">
+                    <div class="option-group">
+                        <label class="option-label">System Prompt <button class="btn-reset" onclick="resetPrompt()">Reset</button></label>
+                        <textarea class="option-textarea" id="systemPrompt" rows="3">You are asked to generate text tokens.</textarea>
+                        <span class="option-hint">Defines model behavior. Default: "You are asked to generate text tokens."</span>
+                    </div>
+                </div>
             </div>
-            <div class="option-group hidden" id="fcOptions">
-                <label class="option-label">Tool Definitions (JSON)</label>
-                <textarea class="option-textarea" id="toolsDef" rows="4">[{"type":"function","function":{"name":"get_weather","description":"Get weather info","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}]</textarea>
+
+            <!-- Mode-specific Options -->
+            <div class="options-section" id="s2tSection">
+                <div class="section-header" onclick="toggleSection('s2tOptions')">
+                    <span>📝 S2T Options</span>
+                    <span class="toggle-icon" id="s2tOptionsIcon">▼</span>
+                </div>
+                <div class="section-content" id="s2tOptions">
+                    <div class="option-group">
+                        <label class="option-label">Additional Instruction (Optional)</label>
+                        <input type="text" class="option-input" id="instruction" placeholder="e.g., Summarize briefly, Translate to Chinese, Answer in 50 words...">
+                        <span class="option-hint">Add specific instructions to control output</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="options-section hidden" id="s2sSection">
+                <div class="section-header" onclick="toggleSection('s2sOptions')">
+                    <span>🗣️ S2S Options</span>
+                    <span class="toggle-icon" id="s2sOptionsIcon">▼</span>
+                </div>
+                <div class="section-content" id="s2sOptions">
+                    <div class="option-group">
+                        <label class="option-label">Generate Audio</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="generateAudio" checked>
+                            <span class="slider"></span>
+                        </label>
+                        <span class="option-hint">Enable TTS synthesis (slower but produces audio)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="options-section hidden" id="fcSection">
+                <div class="section-header" onclick="toggleSection('fcOptions')">
+                    <span>⚡ Function Calling Options</span>
+                    <span class="toggle-icon" id="fcOptionsIcon">▼</span>
+                </div>
+                <div class="section-content" id="fcOptions">
+                    <div class="option-group">
+                        <label class="option-label">Tool Definitions (JSON)</label>
+                        <textarea class="option-textarea" id="toolsDef" rows="4">[{"type":"function","function":{"name":"get_weather","description":"Get weather info","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}]</textarea>
+                        <span class="option-hint">Define available tools in OpenAI function format</span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -132,6 +214,11 @@
             </div>
             <div class="result-content" id="resultContent"></div>
             <audio class="result-audio hidden" id="resultAudio" controls></audio>
+            <!-- Timing Info -->
+            <div class="timing-info hidden" id="timingInfo">
+                <div class="timing-header">⏱️ Performance</div>
+                <div class="timing-grid" id="timingGrid"></div>
+            </div>
         </div>
 
         <!-- Footer -->

@@ -181,12 +181,14 @@ class S2TResponse(BaseModel):
     text: str
     mode: str
     status: str = "success"
+    timings: Optional[Dict[str, Any]] = None
 
 class S2SResponse(BaseModel):
     text: str
     mode: str
     audio_path: Optional[str] = None
     status: str = "success"
+    timings: Optional[Dict[str, Any]] = None
 
 class GPUStatus(BaseModel):
     model_loaded: bool
@@ -199,21 +201,32 @@ class GPUStatus(BaseModel):
 
 # ============= Core Functions (Async) =============
 async def process_audio_s2t(audio_path: str, instruction: Optional[str] = None, 
-                            tools: Optional[List[Dict]] = None) -> Dict:
+                            tools: Optional[List[Dict]] = None,
+                            gen_kwargs: Optional[Dict] = None) -> Dict:
     """Speech to Text processing (async)"""
+    timings = {}
+    t0 = time.time()
+    gen_kwargs = gen_kwargs or {}
+    
     model, processor = await gpu_manager.get_model()
+    timings['model_load'] = time.time() - t0
     
     loop = asyncio.get_event_loop()
     
     def _inference():
+        t1 = time.time()
         model.sp_gen_kwargs.update({'text_greedy': True, 'disable_speech': True})
         audio = [librosa.load(audio_path, sr=16000)[0]]
+        audio_duration = len(audio[0]) / 16000
+        timings['audio_load'] = time.time() - t1
+        timings['audio_duration'] = audio_duration
         
+        t2 = time.time()
         if tools:
             tools_def = "\n".join([json.dumps(t, ensure_ascii=False) for t in tools])
             system_prompt = FUNCTION_CALLING_PROMPT.replace("{tools_definition}", tools_def)
         else:
-            system_prompt = DEFAULT_S2T_PROMPT
+            system_prompt = gen_kwargs.get('system_prompt') or DEFAULT_S2T_PROMPT
         
         content = AUDIO_TEMPLATE + (f"\n{instruction}" if instruction else "")
         conversation = [
@@ -223,39 +236,98 @@ async def process_audio_s2t(audio_path: str, instruction: Optional[str] = None,
         
         text = processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
         inputs = processor(text=text, audio=audio, return_tensors="pt", return_token_type_ids=False).to(model.device)
-        generate_ids, _ = model.generate(**inputs)
+        timings['preprocess'] = time.time() - t2
+        timings['input_tokens'] = inputs.input_ids.size(1)
+        
+        t3 = time.time()
+        # Apply generation parameters
+        model_gen_kwargs = {
+            'max_new_tokens': gen_kwargs.get('max_tokens', 512),
+            'temperature': gen_kwargs.get('temperature', 0.8),
+            'top_p': gen_kwargs.get('top_p', 0.9),
+            'repetition_penalty': gen_kwargs.get('repetition_penalty', 1.2),
+            'do_sample': gen_kwargs.get('temperature', 0.8) > 0,
+        }
+        generate_ids, _ = model.generate(**inputs, **model_gen_kwargs)
+        timings['generate'] = time.time() - t3
+        timings['output_tokens'] = generate_ids.size(1) - inputs.input_ids.size(1)
+        
+        t4 = time.time()
         generate_ids = generate_ids[:, inputs.input_ids.size(1):]
-        return processor.decode(generate_ids[0], skip_special_tokens=True)
+        result = processor.decode(generate_ids[0], skip_special_tokens=True)
+        timings['decode'] = time.time() - t4
+        
+        return result
     
     result = await loop.run_in_executor(None, _inference)
-    return {'text': result, 'mode': 'function_calling' if tools else 's2t'}
+    timings['total'] = time.time() - t0
+    
+    # Log timing breakdown
+    print(f"\n[S2T Timing] Audio: {timings.get('audio_duration', 0):.1f}s | "
+          f"Load: {timings.get('model_load', 0):.2f}s | "
+          f"AudioProc: {timings.get('audio_load', 0):.2f}s | "
+          f"Preprocess: {timings.get('preprocess', 0):.2f}s | "
+          f"Generate: {timings.get('generate', 0):.2f}s | "
+          f"Decode: {timings.get('decode', 0):.2f}s | "
+          f"Total: {timings.get('total', 0):.2f}s")
+    print(f"[S2T Tokens] Input: {timings.get('input_tokens', 0)} | Output: {timings.get('output_tokens', 0)} | "
+          f"Speed: {timings.get('output_tokens', 0) / max(timings.get('generate', 1), 0.01):.1f} tok/s")
+    
+    return {'text': result, 'mode': 'function_calling' if tools else 's2t', 'timings': timings}
 
 
 async def process_audio_s2s(audio_path: str, output_path: Optional[str] = None,
-                            max_tokens: int = 2048) -> Dict:
+                            gen_kwargs: Optional[Dict] = None) -> Dict:
     """Speech to Speech processing (async)"""
+    timings = {}
+    t0 = time.time()
+    gen_kwargs = gen_kwargs or {}
+    
     model, processor = await gpu_manager.get_model()
+    timings['model_load'] = time.time() - t0
     
     loop = asyncio.get_event_loop()
     
     def _inference():
+        t1 = time.time()
         sp_gen_kwargs = DEFAULT_SP_GEN_KWARGS.copy()
         sp_gen_kwargs['text_greedy'] = True
-        gen_kwargs = DEFAULT_S2M_GEN_KWARGS.copy()
-        gen_kwargs['max_new_tokens'] = max_tokens
+        model_gen_kwargs = DEFAULT_S2M_GEN_KWARGS.copy()
+        model_gen_kwargs['max_new_tokens'] = gen_kwargs.get('max_tokens', 512)
+        model_gen_kwargs['temperature'] = gen_kwargs.get('temperature', 0.8)
+        model_gen_kwargs['top_p'] = gen_kwargs.get('top_p', 0.9)
+        model_gen_kwargs['repetition_penalty'] = gen_kwargs.get('repetition_penalty', 1.2)
+        model_gen_kwargs['do_sample'] = gen_kwargs.get('temperature', 0.8) > 0
         model.sp_gen_kwargs.update(sp_gen_kwargs)
         
         audio = [librosa.load(audio_path, sr=16000)[0]]
+        audio_duration = len(audio[0]) / 16000
+        timings['audio_load'] = time.time() - t1
+        timings['audio_duration'] = audio_duration
+        
+        t2 = time.time()
+        system_prompt = gen_kwargs.get('system_prompt') or SPOKEN_S2M_PROMPT
         conversation = [
-            {"role": "system", "content": SPOKEN_S2M_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": AUDIO_TEMPLATE},
         ]
         
         text = processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
         inputs = processor(text=text, audio=audio, return_tensors="pt", return_token_type_ids=False).to(model.device)
-        generate_ids, audio_ids = model.generate(**inputs, **gen_kwargs)
+        timings['preprocess'] = time.time() - t2
+        timings['input_tokens'] = inputs.input_ids.size(1)
+        
+        t3 = time.time()
+        generate_ids, audio_ids = model.generate(**inputs, **model_gen_kwargs)
+        timings['generate'] = time.time() - t3
+        timings['output_tokens'] = generate_ids.size(1) - inputs.input_ids.size(1)
+        timings['audio_tokens'] = len([t for t in audio_ids[0].tolist() if 0 <= t < 6561])
+        
+        t4 = time.time()
         generate_ids = generate_ids[:, inputs.input_ids.size(1):]
         generate_text = processor.decode(generate_ids[0], skip_special_tokens=True)
+        timings['decode'] = time.time() - t4
+        
         return generate_text, audio_ids
     
     generate_text, audio_ids = await loop.run_in_executor(None, _inference)
@@ -264,18 +336,38 @@ async def process_audio_s2s(audio_path: str, output_path: Optional[str] = None,
     if output_path:
         try:
             from utils.cosyvoice_detokenizer import get_audio_detokenizer, token2wav
+            t5 = time.time()
             tts_model = await gpu_manager.get_tts_model()
+            timings['tts_load'] = time.time() - t5
             
             def _tts():
+                t6 = time.time()
                 token_list = [t for t in audio_ids[0].tolist() if 0 <= t < 6561]
                 speech = token2wav(tts_model, token_list)
                 torchaudio.save(output_path, speech.cpu(), tts_model.sample_rate)
-                return output_path
+                return time.time() - t6
             
-            result['audio_path'] = await loop.run_in_executor(None, _tts)
+            tts_time = await loop.run_in_executor(None, _tts)
+            timings['tts_synthesis'] = tts_time
+            result['audio_path'] = output_path
         except Exception as e:
             result['tts_error'] = str(e)
     
+    timings['total'] = time.time() - t0
+    
+    # Log timing breakdown
+    print(f"\n[S2S Timing] Audio: {timings.get('audio_duration', 0):.1f}s | "
+          f"Load: {timings.get('model_load', 0):.2f}s | "
+          f"AudioProc: {timings.get('audio_load', 0):.2f}s | "
+          f"Preprocess: {timings.get('preprocess', 0):.2f}s | "
+          f"Generate: {timings.get('generate', 0):.2f}s | "
+          f"TTS: {timings.get('tts_synthesis', 0):.2f}s | "
+          f"Total: {timings.get('total', 0):.2f}s")
+    print(f"[S2S Tokens] Input: {timings.get('input_tokens', 0)} | Output: {timings.get('output_tokens', 0)} | "
+          f"AudioTok: {timings.get('audio_tokens', 0)} | "
+          f"Speed: {timings.get('output_tokens', 0) / max(timings.get('generate', 1), 0.01):.1f} tok/s")
+    
+    result['timings'] = timings
     return result
 
 
@@ -302,16 +394,29 @@ async def gpu_offload():
 @app.post("/api/s2t", response_model=S2TResponse)
 async def api_s2t(
     audio: UploadFile = File(..., description="音频文件 (wav/mp3/flac)"),
-    instruction: Optional[str] = Form(None, description="附加指令")
+    instruction: Optional[str] = Form(None, description="附加指令"),
+    max_tokens: int = Form(512, description="最大生成token数 (64-4096)"),
+    temperature: float = Form(0.8, description="温度 (0-2)"),
+    top_p: float = Form(0.9, description="Top-P采样 (0-1)"),
+    repetition_penalty: float = Form(1.2, description="重复惩罚 (1-2)"),
+    system_prompt: Optional[str] = Form(None, description="系统提示词")
 ):
     """语音转文本"""
     filename = f"{uuid.uuid4()}_{audio.filename}"
     filepath = UPLOAD_FOLDER / filename
     
+    gen_kwargs = {
+        'max_tokens': max_tokens,
+        'temperature': temperature,
+        'top_p': top_p,
+        'repetition_penalty': repetition_penalty,
+        'system_prompt': system_prompt
+    }
+    
     try:
         content = await audio.read()
         filepath.write_bytes(content)
-        result = await process_audio_s2t(str(filepath), instruction)
+        result = await process_audio_s2t(str(filepath), instruction, gen_kwargs=gen_kwargs)
         return S2TResponse(**result, status="success")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -323,17 +428,30 @@ async def api_s2t(
 @app.post("/api/s2s", response_model=S2SResponse)
 async def api_s2s(
     audio: UploadFile = File(..., description="音频文件"),
-    max_tokens: int = Form(2048, description="最大生成token数")
+    max_tokens: int = Form(512, description="最大生成token数 (64-4096)"),
+    temperature: float = Form(0.8, description="温度 (0-2)"),
+    top_p: float = Form(0.9, description="Top-P采样 (0-1)"),
+    repetition_penalty: float = Form(1.2, description="重复惩罚 (1-2)"),
+    system_prompt: Optional[str] = Form(None, description="系统提示词"),
+    generate_audio: bool = Form(True, description="是否生成语音")
 ):
     """语音对话 (语音转语音)"""
     filename = f"{uuid.uuid4()}_{audio.filename}"
     filepath = UPLOAD_FOLDER / filename
-    output_path = OUTPUT_FOLDER / f"output_{uuid.uuid4()}.wav"
+    output_path = OUTPUT_FOLDER / f"output_{uuid.uuid4()}.wav" if generate_audio else None
+    
+    gen_kwargs = {
+        'max_tokens': max_tokens,
+        'temperature': temperature,
+        'top_p': top_p,
+        'repetition_penalty': repetition_penalty,
+        'system_prompt': system_prompt
+    }
     
     try:
         content = await audio.read()
         filepath.write_bytes(content)
-        result = await process_audio_s2s(str(filepath), str(output_path), max_tokens)
+        result = await process_audio_s2s(str(filepath), str(output_path) if output_path else None, gen_kwargs=gen_kwargs)
         return S2SResponse(**result, status="success")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

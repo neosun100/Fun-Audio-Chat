@@ -3,12 +3,38 @@ let currentMode = 's2t';
 let selectedFile = null;
 let stats = { processing: 0, waiting: 0, completed: 0, totalTime: 0 };
 
+const DEFAULT_PROMPTS = {
+    s2t: 'You are asked to generate text tokens.',
+    s2s: 'You are asked to generate both text and speech tokens at the same time.',
+    fc: 'You are asked to generate text tokens.'
+};
+
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
     checkGPUStatus();
     setInterval(checkGPUStatus, 10000);
     setupDragDrop();
+    resetPrompt();
 });
+
+// Toggle section visibility
+function toggleSection(sectionId) {
+    const section = document.getElementById(sectionId);
+    const icon = document.getElementById(sectionId + 'Icon');
+    
+    if (section.classList.contains('collapsed')) {
+        section.classList.remove('collapsed');
+        icon.textContent = '▼';
+    } else {
+        section.classList.add('collapsed');
+        icon.textContent = '▶';
+    }
+}
+
+// Reset prompt to default
+function resetPrompt() {
+    document.getElementById('systemPrompt').value = DEFAULT_PROMPTS[currentMode];
+}
 
 // GPU Status
 async function checkGPUStatus() {
@@ -53,9 +79,13 @@ function switchMode(mode) {
         tab.classList.toggle('active', tab.dataset.mode === mode);
     });
     
-    document.getElementById('s2tOptions').classList.toggle('hidden', mode !== 's2t');
-    document.getElementById('s2sOptions').classList.toggle('hidden', mode !== 's2s');
-    document.getElementById('fcOptions').classList.toggle('hidden', mode !== 'fc');
+    // Toggle mode-specific sections
+    document.getElementById('s2tSection').classList.toggle('hidden', mode !== 's2t');
+    document.getElementById('s2sSection').classList.toggle('hidden', mode !== 's2s');
+    document.getElementById('fcSection').classList.toggle('hidden', mode !== 'fc');
+    
+    // Update default prompt for mode
+    resetPrompt();
 }
 
 // File Handling
@@ -115,6 +145,17 @@ function formatSize(bytes) {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
+// Get generation parameters from UI
+function getGenerationParams() {
+    return {
+        max_tokens: parseInt(document.getElementById('maxTokens').value) || 512,
+        temperature: parseFloat(document.getElementById('temperature').value) || 0.8,
+        top_p: parseFloat(document.getElementById('topP').value) || 0.9,
+        repetition_penalty: parseFloat(document.getElementById('repetitionPenalty').value) || 1.2,
+        system_prompt: document.getElementById('systemPrompt').value
+    };
+}
+
 // Process Audio
 async function processAudio() {
     if (!selectedFile) {
@@ -127,17 +168,26 @@ async function processAudio() {
     const progressFill = document.getElementById('progressFill');
     const progressText = document.getElementById('progressText');
     const resultCard = document.getElementById('resultCard');
+    const timingInfo = document.getElementById('timingInfo');
     
     btn.disabled = true;
     progress.classList.remove('hidden');
     resultCard.classList.add('hidden');
+    timingInfo.classList.add('hidden');
     
     stats.processing++;
     updateStats();
     
     const startTime = Date.now();
+    const params = getGenerationParams();
+    
     let endpoint, formData = new FormData();
     formData.append('audio', selectedFile);
+    formData.append('max_tokens', params.max_tokens);
+    formData.append('temperature', params.temperature);
+    formData.append('top_p', params.top_p);
+    formData.append('repetition_penalty', params.repetition_penalty);
+    formData.append('system_prompt', params.system_prompt);
     
     switch (currentMode) {
         case 's2t':
@@ -147,7 +197,8 @@ async function processAudio() {
             break;
         case 's2s':
             endpoint = '/api/s2s';
-            formData.append('max_tokens', document.getElementById('maxTokens').value);
+            const generateAudio = document.getElementById('generateAudio').checked;
+            formData.append('generate_audio', generateAudio);
             break;
         case 'fc':
             endpoint = '/api/function_call';
@@ -158,7 +209,7 @@ async function processAudio() {
     // Simulate progress
     let prog = 0;
     const progressInterval = setInterval(() => {
-        prog = Math.min(prog + Math.random() * 15, 90);
+        prog = Math.min(prog + Math.random() * 10, 90);
         progressFill.style.width = prog + '%';
         progressText.textContent = `Processing... ${Math.round(prog)}%`;
     }, 500);
@@ -197,6 +248,11 @@ async function processAudio() {
             } else {
                 audioEl.classList.add('hidden');
             }
+            
+            // Show timing info if available
+            if (data.timings) {
+                showTimingInfo(data.timings);
+            }
         }, 500);
         
     } catch (e) {
@@ -210,6 +266,40 @@ async function processAudio() {
     }
     
     btn.disabled = false;
+}
+
+// Display timing information
+function showTimingInfo(timings) {
+    const timingInfo = document.getElementById('timingInfo');
+    const timingGrid = document.getElementById('timingGrid');
+    
+    const items = [
+        { label: 'Audio', value: (timings.audio_duration || 0).toFixed(1) + 's' },
+        { label: 'Preprocess', value: (timings.preprocess || 0).toFixed(2) + 's' },
+        { label: 'Generate', value: (timings.generate || 0).toFixed(1) + 's' },
+        { label: 'Total', value: (timings.total || 0).toFixed(1) + 's' },
+        { label: 'Input Tokens', value: timings.input_tokens || '-' },
+        { label: 'Output Tokens', value: timings.output_tokens || '-' },
+    ];
+    
+    if (timings.tts_synthesis) {
+        items.push({ label: 'TTS', value: timings.tts_synthesis.toFixed(1) + 's' });
+    }
+    
+    // Calculate speed
+    if (timings.output_tokens && timings.generate) {
+        const speed = (timings.output_tokens / timings.generate).toFixed(1);
+        items.push({ label: 'Speed', value: speed + ' tok/s' });
+    }
+    
+    timingGrid.innerHTML = items.map(item => `
+        <div class="timing-item">
+            <div class="timing-value">${item.value}</div>
+            <div class="timing-label">${item.label}</div>
+        </div>
+    `).join('');
+    
+    timingInfo.classList.remove('hidden');
 }
 
 function updateStats() {
