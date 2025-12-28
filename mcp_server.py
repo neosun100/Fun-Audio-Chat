@@ -9,29 +9,39 @@ import os
 import sys
 import json
 import uuid
+import asyncio
 from typing import Optional, List, Dict, Any
 from pathlib import Path
 
 from fastmcp import FastMCP
 
-# 确保可以导入项目模块
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 mcp = FastMCP("fun-audio-chat", description="大型音频语言模型 - 支持语音转文本、语音对话、函数调用")
 
-# 延迟导入，避免启动时加载模型
+# 延迟导入
 _gpu_manager = None
+_process_s2t = None
+_process_s2s = None
 
-def get_gpu_manager():
+async def get_gpu_manager():
     global _gpu_manager
     if _gpu_manager is None:
         from app import gpu_manager
         _gpu_manager = gpu_manager
     return _gpu_manager
 
+async def get_processors():
+    global _process_s2t, _process_s2s
+    if _process_s2t is None:
+        from app import process_audio_s2t, process_audio_s2s
+        _process_s2t = process_audio_s2t
+        _process_s2s = process_audio_s2s
+    return _process_s2t, _process_s2s
+
 
 @mcp.tool()
-def speech_to_text(
+async def speech_to_text(
     audio_path: str,
     instruction: Optional[str] = None
 ) -> Dict[str, Any]:
@@ -49,30 +59,27 @@ def speech_to_text(
         - text: 转换后的文本
         - mode: 处理模式 (s2t)
         - status: 处理状态
-    
-    Example:
-        >>> speech_to_text("/path/to/audio.wav")
-        {"text": "你好，这是一段测试音频", "mode": "s2t", "status": "success"}
     """
     try:
         if not os.path.exists(audio_path):
             return {"status": "error", "error": f"文件不存在: {audio_path}"}
         
-        from app import process_audio_s2t
-        result = process_audio_s2t(audio_path, instruction)
+        process_s2t, _ = await get_processors()
+        result = await process_s2t(audio_path, instruction)
         result["status"] = "success"
         
-        # 处理完成后释放显存
-        get_gpu_manager().force_offload()
+        gpu = await get_gpu_manager()
+        await gpu.force_offload()
         
         return result
     except Exception as e:
-        get_gpu_manager().force_offload()
+        gpu = await get_gpu_manager()
+        await gpu.force_offload()
         return {"status": "error", "error": str(e)}
 
 
 @mcp.tool()
-def speech_to_speech(
+async def speech_to_speech(
     audio_path: str,
     output_path: Optional[str] = None,
     max_tokens: int = 2048
@@ -93,28 +100,26 @@ def speech_to_speech(
         - audio_path: 生成的音频文件路径 (如果指定了output_path)
         - mode: 处理模式 (s2s)
         - status: 处理状态
-    
-    Example:
-        >>> speech_to_speech("/path/to/input.wav", "/path/to/output.wav")
-        {"text": "你好！有什么可以帮助你的？", "audio_path": "/path/to/output.wav", "status": "success"}
     """
     try:
         if not os.path.exists(audio_path):
             return {"status": "error", "error": f"文件不存在: {audio_path}"}
         
-        from app import process_audio_s2s
-        result = process_audio_s2s(audio_path, output_path, max_tokens)
+        _, process_s2s = await get_processors()
+        result = await process_s2s(audio_path, output_path, max_tokens)
         result["status"] = "success"
         
-        get_gpu_manager().force_offload()
+        gpu = await get_gpu_manager()
+        await gpu.force_offload()
         return result
     except Exception as e:
-        get_gpu_manager().force_offload()
+        gpu = await get_gpu_manager()
+        await gpu.force_offload()
         return {"status": "error", "error": str(e)}
 
 
 @mcp.tool()
-def function_calling(
+async def function_calling(
     audio_path: str,
     tools: List[Dict[str, Any]]
 ) -> Dict[str, Any]:
@@ -132,29 +137,26 @@ def function_calling(
         - text: 模型生成的函数调用 (XML格式)
         - mode: 处理模式 (function_calling)
         - status: 处理状态
-    
-    Example:
-        >>> tools = [{"type": "function", "function": {"name": "get_weather", "description": "查询天气"}}]
-        >>> function_calling("/path/to/audio.wav", tools)
-        {"text": "<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"location\": \"北京\"}}</tool_call>", "status": "success"}
     """
     try:
         if not os.path.exists(audio_path):
             return {"status": "error", "error": f"文件不存在: {audio_path}"}
         
-        from app import process_audio_s2t
-        result = process_audio_s2t(audio_path, tools=tools)
+        process_s2t, _ = await get_processors()
+        result = await process_s2t(audio_path, tools=tools)
         result["status"] = "success"
         
-        get_gpu_manager().force_offload()
+        gpu = await get_gpu_manager()
+        await gpu.force_offload()
         return result
     except Exception as e:
-        get_gpu_manager().force_offload()
+        gpu = await get_gpu_manager()
+        await gpu.force_offload()
         return {"status": "error", "error": str(e)}
 
 
 @mcp.tool()
-def get_gpu_status() -> Dict[str, Any]:
+async def get_gpu_status() -> Dict[str, Any]:
     """
     获取GPU状态
     
@@ -166,19 +168,16 @@ def get_gpu_status() -> Dict[str, Any]:
         - tts_loaded: TTS模型是否已加载
         - device: 使用的设备
         - gpu: GPU详细信息 (显存等)
-    
-    Example:
-        >>> get_gpu_status()
-        {"model_loaded": true, "device": "cuda", "gpu": {"memory_allocated": "12.5 GB"}}
     """
     try:
-        return get_gpu_manager().get_status()
+        gpu = await get_gpu_manager()
+        return gpu.get_status()
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
 
 @mcp.tool()
-def release_gpu_memory() -> Dict[str, str]:
+async def release_gpu_memory() -> Dict[str, str]:
     """
     释放GPU显存
     
@@ -188,23 +187,15 @@ def release_gpu_memory() -> Dict[str, str]:
         操作结果:
         - status: 操作状态
         - message: 操作信息
-    
-    Example:
-        >>> release_gpu_memory()
-        {"status": "success", "message": "GPU memory released"}
     """
     try:
-        get_gpu_manager().force_offload()
+        gpu = await get_gpu_manager()
+        await gpu.force_offload()
         return {"status": "success", "message": "GPU memory released"}
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
 
 if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--port', type=int, default=8001)
-    args = parser.parse_args()
-    
-    print(f"Starting Fun-Audio-Chat MCP Server on port {args.port}")
+    print("Starting Fun-Audio-Chat MCP Server (Async)")
     mcp.run(transport="stdio")

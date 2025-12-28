@@ -1,7 +1,8 @@
+#!/usr/bin/env python3
 # Copyright (c) 2025, Fun-Audio-Chat Docker Service
 """
-Fun-Audio-Chat 统一服务入口
-支持: UI界面 / REST API / MCP协议
+Fun-Audio-Chat 统一服务入口 (FastAPI 异步版)
+支持: UI界面 / REST API / WebSocket / MCP协议
 """
 
 import os
@@ -10,21 +11,20 @@ import json
 import time
 import uuid
 import asyncio
-import threading
 from typing import Optional, Dict, Any, List
 from pathlib import Path
+from contextlib import asynccontextmanager
 
-# Flask imports
-from flask import Flask, request, jsonify, send_from_directory, Response
-from flask_cors import CORS
-from flasgger import Swagger
-from werkzeug.utils import secure_filename
-
-# Torch imports
 import torch
 import torchaudio
 import librosa
 import numpy as np
+
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 # Register model
 from funaudiochat.register import register_funaudiochat
@@ -37,9 +37,10 @@ from utils.constant import (
     DEFAULT_SP_GEN_KWARGS, DEFAULT_S2M_GEN_KWARGS
 )
 
-# ============= GPU Manager =============
+
+# ============= GPU Manager (Async) =============
 class GPUManager:
-    """GPU资源管理器 - 支持自动卸载"""
+    """GPU资源管理器 - 异步版本"""
     _instance = None
     
     def __new__(cls):
@@ -58,20 +59,9 @@ class GPUManager:
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.last_used = 0
         self.idle_timeout = int(os.environ.get('GPU_IDLE_TIMEOUT', 600))
-        self.lock = threading.Lock()
-        self._start_idle_checker()
+        self._lock = asyncio.Lock()
     
-    def _start_idle_checker(self):
-        def checker():
-            while True:
-                time.sleep(60)
-                with self.lock:
-                    if self.model and (time.time() - self.last_used) > self.idle_timeout:
-                        self._offload_model()
-        t = threading.Thread(target=checker, daemon=True)
-        t.start()
-    
-    def _offload_model(self):
+    async def _offload_model(self):
         if self.model:
             del self.model
             self.model = None
@@ -81,154 +71,203 @@ class GPUManager:
         torch.cuda.empty_cache()
         print("[GPU] Models offloaded, VRAM released")
     
-    def get_model(self):
-        with self.lock:
+    async def get_model(self):
+        async with self._lock:
             self.last_used = time.time()
             if self.model is None:
-                self._load_model()
+                await self._load_model()
             return self.model, self.processor
     
-    def _load_model(self):
+    async def _load_model(self):
         model_path = os.environ.get('MODEL_PATH', 'pretrained_models/Fun-Audio-Chat-8B')
         print(f"[GPU] Loading model from {model_path}...")
-        config = AutoConfig.from_pretrained(model_path)
-        self.processor = AutoProcessor.from_pretrained(model_path)
-        self.model = AutoModelForSeq2SeqLM.from_pretrained(
-            model_path, config=config, torch_dtype=torch.bfloat16, device_map=self.device
-        )
+        loop = asyncio.get_event_loop()
+        
+        def _load():
+            config = AutoConfig.from_pretrained(model_path)
+            processor = AutoProcessor.from_pretrained(model_path)
+            model = AutoModelForSeq2SeqLM.from_pretrained(
+                model_path, config=config, torch_dtype=torch.bfloat16, device_map=self.device
+            )
+            return model, processor
+        
+        self.model, self.processor = await loop.run_in_executor(None, _load)
         print(f"[GPU] Model loaded on {self.device}")
     
-    def get_tts_model(self):
-        with self.lock:
+    async def get_tts_model(self):
+        async with self._lock:
             self.last_used = time.time()
             if self.tts_model is None:
-                self._load_tts_model()
+                await self._load_tts_model()
             return self.tts_model
     
-    def _load_tts_model(self):
+    async def _load_tts_model(self):
         from utils.cosyvoice_detokenizer import get_audio_detokenizer
         print("[GPU] Loading TTS model...")
-        self.tts_model = get_audio_detokenizer()
+        loop = asyncio.get_event_loop()
+        self.tts_model = await loop.run_in_executor(None, get_audio_detokenizer)
         print("[GPU] TTS model loaded")
     
-    def force_offload(self):
-        with self.lock:
-            self._offload_model()
+    async def force_offload(self):
+        async with self._lock:
+            await self._offload_model()
     
     def get_status(self) -> Dict:
-        with self.lock:
-            gpu_info = {}
-            if torch.cuda.is_available():
-                gpu_info = {
-                    'device': torch.cuda.get_device_name(0),
-                    'memory_allocated': f"{torch.cuda.memory_allocated()/1024**3:.2f} GB",
-                    'memory_reserved': f"{torch.cuda.memory_reserved()/1024**3:.2f} GB",
-                }
-            return {
-                'model_loaded': self.model is not None,
-                'tts_loaded': self.tts_model is not None,
-                'device': self.device,
-                'idle_timeout': self.idle_timeout,
-                'last_used': time.time() - self.last_used if self.last_used else None,
-                'gpu': gpu_info
+        gpu_info = {}
+        if torch.cuda.is_available():
+            gpu_info = {
+                'device': torch.cuda.get_device_name(0),
+                'memory_allocated': f"{torch.cuda.memory_allocated()/1024**3:.2f} GB",
+                'memory_reserved': f"{torch.cuda.memory_reserved()/1024**3:.2f} GB",
             }
+        return {
+            'model_loaded': self.model is not None,
+            'tts_loaded': self.tts_model is not None,
+            'device': self.device,
+            'idle_timeout': self.idle_timeout,
+            'last_used': time.time() - self.last_used if self.last_used else None,
+            'gpu': gpu_info
+        }
 
 gpu_manager = GPUManager()
 
-# ============= Flask App =============
-app = Flask(__name__, static_folder='static', static_url_path='')
-CORS(app)
 
-swagger_config = {
-    "headers": [],
-    "specs": [{"endpoint": "apispec", "route": "/apispec.json"}],
-    "static_url_path": "/flasgger_static",
-    "swagger_ui": True,
-    "specs_route": "/docs"
-}
-swagger_template = {
-    "info": {
-        "title": "Fun-Audio-Chat API",
-        "description": "大型音频语言模型 API - 支持语音转文本、语音对话",
-        "version": "1.0.0"
-    }
-}
-swagger = Swagger(app, config=swagger_config, template=swagger_template)
-
-UPLOAD_FOLDER = '/app/uploads'
-OUTPUT_FOLDER = '/app/output'
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-os.makedirs(OUTPUT_FOLDER, exist_ok=True)
-
-# Task storage
-tasks: Dict[str, Dict] = {}
+# ============= Lifespan =============
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: 启动空闲检查任务
+    async def idle_checker():
+        while True:
+            await asyncio.sleep(60)
+            if gpu_manager.model and (time.time() - gpu_manager.last_used) > gpu_manager.idle_timeout:
+                await gpu_manager.force_offload()
+    
+    task = asyncio.create_task(idle_checker())
+    yield
+    # Shutdown
+    task.cancel()
+    await gpu_manager.force_offload()
 
 
-# ============= Core Functions =============
-def process_audio_s2t(audio_path: str, instruction: Optional[str] = None, 
-                      tools: Optional[List[Dict]] = None) -> Dict:
-    """Speech to Text processing"""
-    model, processor = gpu_manager.get_model()
+# ============= FastAPI App =============
+app = FastAPI(
+    title="Fun-Audio-Chat API",
+    description="大型音频语言模型 API - 支持语音转文本、语音对话、函数调用",
+    version="2.0.0",
+    lifespan=lifespan
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+UPLOAD_FOLDER = Path('/app/uploads')
+OUTPUT_FOLDER = Path('/app/output')
+UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
+OUTPUT_FOLDER.mkdir(parents=True, exist_ok=True)
+
+
+# ============= Pydantic Models =============
+class S2TResponse(BaseModel):
+    text: str
+    mode: str
+    status: str = "success"
+
+class S2SResponse(BaseModel):
+    text: str
+    mode: str
+    audio_path: Optional[str] = None
+    status: str = "success"
+
+class GPUStatus(BaseModel):
+    model_loaded: bool
+    tts_loaded: bool
+    device: str
+    idle_timeout: int
+    last_used: Optional[float]
+    gpu: Dict[str, str]
+
+
+# ============= Core Functions (Async) =============
+async def process_audio_s2t(audio_path: str, instruction: Optional[str] = None, 
+                            tools: Optional[List[Dict]] = None) -> Dict:
+    """Speech to Text processing (async)"""
+    model, processor = await gpu_manager.get_model()
     
-    model.sp_gen_kwargs.update({'text_greedy': True, 'disable_speech': True})
-    audio = [librosa.load(audio_path, sr=16000)[0]]
+    loop = asyncio.get_event_loop()
     
-    if tools:
-        tools_def = "\n".join([json.dumps(t, ensure_ascii=False) for t in tools])
-        system_prompt = FUNCTION_CALLING_PROMPT.replace("{tools_definition}", tools_def)
-    else:
-        system_prompt = DEFAULT_S2T_PROMPT
+    def _inference():
+        model.sp_gen_kwargs.update({'text_greedy': True, 'disable_speech': True})
+        audio = [librosa.load(audio_path, sr=16000)[0]]
+        
+        if tools:
+            tools_def = "\n".join([json.dumps(t, ensure_ascii=False) for t in tools])
+            system_prompt = FUNCTION_CALLING_PROMPT.replace("{tools_definition}", tools_def)
+        else:
+            system_prompt = DEFAULT_S2T_PROMPT
+        
+        content = AUDIO_TEMPLATE + (f"\n{instruction}" if instruction else "")
+        conversation = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": content},
+        ]
+        
+        text = processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
+        inputs = processor(text=text, audio=audio, return_tensors="pt", return_token_type_ids=False).to(model.device)
+        generate_ids, _ = model.generate(**inputs)
+        generate_ids = generate_ids[:, inputs.input_ids.size(1):]
+        return processor.decode(generate_ids[0], skip_special_tokens=True)
     
-    content = AUDIO_TEMPLATE + (f"\n{instruction}" if instruction else "")
-    conversation = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": content},
-    ]
-    
-    text = processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
-    inputs = processor(text=text, audio=audio, return_tensors="pt", return_token_type_ids=False).to(model.device)
-    generate_ids, _ = model.generate(**inputs)
-    generate_ids = generate_ids[:, inputs.input_ids.size(1):]
-    result = processor.decode(generate_ids[0], skip_special_tokens=True)
-    
+    result = await loop.run_in_executor(None, _inference)
     return {'text': result, 'mode': 'function_calling' if tools else 's2t'}
 
 
-def process_audio_s2s(audio_path: str, output_path: Optional[str] = None,
-                      max_tokens: int = 2048) -> Dict:
-    """Speech to Speech processing"""
-    model, processor = gpu_manager.get_model()
+async def process_audio_s2s(audio_path: str, output_path: Optional[str] = None,
+                            max_tokens: int = 2048) -> Dict:
+    """Speech to Speech processing (async)"""
+    model, processor = await gpu_manager.get_model()
     
-    sp_gen_kwargs = DEFAULT_SP_GEN_KWARGS.copy()
-    sp_gen_kwargs['text_greedy'] = True
-    gen_kwargs = DEFAULT_S2M_GEN_KWARGS.copy()
-    gen_kwargs['max_new_tokens'] = max_tokens
-    model.sp_gen_kwargs.update(sp_gen_kwargs)
+    loop = asyncio.get_event_loop()
     
-    audio = [librosa.load(audio_path, sr=16000)[0]]
-    conversation = [
-        {"role": "system", "content": SPOKEN_S2M_PROMPT},
-        {"role": "user", "content": AUDIO_TEMPLATE},
-    ]
+    def _inference():
+        sp_gen_kwargs = DEFAULT_SP_GEN_KWARGS.copy()
+        sp_gen_kwargs['text_greedy'] = True
+        gen_kwargs = DEFAULT_S2M_GEN_KWARGS.copy()
+        gen_kwargs['max_new_tokens'] = max_tokens
+        model.sp_gen_kwargs.update(sp_gen_kwargs)
+        
+        audio = [librosa.load(audio_path, sr=16000)[0]]
+        conversation = [
+            {"role": "system", "content": SPOKEN_S2M_PROMPT},
+            {"role": "user", "content": AUDIO_TEMPLATE},
+        ]
+        
+        text = processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
+        inputs = processor(text=text, audio=audio, return_tensors="pt", return_token_type_ids=False).to(model.device)
+        generate_ids, audio_ids = model.generate(**inputs, **gen_kwargs)
+        generate_ids = generate_ids[:, inputs.input_ids.size(1):]
+        generate_text = processor.decode(generate_ids[0], skip_special_tokens=True)
+        return generate_text, audio_ids
     
-    text = processor.apply_chat_template(conversation, add_generation_prompt=True, tokenize=False)
-    inputs = processor(text=text, audio=audio, return_tensors="pt", return_token_type_ids=False).to(model.device)
-    generate_ids, audio_ids = model.generate(**inputs, **gen_kwargs)
-    generate_ids = generate_ids[:, inputs.input_ids.size(1):]
-    generate_text = processor.decode(generate_ids[0], skip_special_tokens=True)
-    generate_audio = processor.speech_tokenizer.decode(audio_ids[0])
+    generate_text, audio_ids = await loop.run_in_executor(None, _inference)
+    result = {'text': generate_text, 'mode': 's2s'}
     
-    result = {'text': generate_text, 'audio_tokens': generate_audio, 'mode': 's2s'}
-    
-    # Generate audio if TTS available
     if output_path:
         try:
             from utils.cosyvoice_detokenizer import get_audio_detokenizer, token2wav
-            token_list = [t for t in audio_ids[0].tolist() if 0 <= t < 6561]
-            tts_model = gpu_manager.get_tts_model()
-            speech = token2wav(tts_model, token_list)
-            torchaudio.save(output_path, speech.cpu(), tts_model.sample_rate)
-            result['audio_path'] = output_path
+            tts_model = await gpu_manager.get_tts_model()
+            
+            def _tts():
+                token_list = [t for t in audio_ids[0].tolist() if 0 <= t < 6561]
+                speech = token2wav(tts_model, token_list)
+                torchaudio.save(output_path, speech.cpu(), tts_model.sample_rate)
+                return output_path
+            
+            result['audio_path'] = await loop.run_in_executor(None, _tts)
         except Exception as e:
             result['tts_error'] = str(e)
     
@@ -236,178 +275,118 @@ def process_audio_s2s(audio_path: str, output_path: Optional[str] = None,
 
 
 # ============= API Routes =============
-@app.route('/health')
-def health():
-    """健康检查
-    ---
-    tags: [System]
-    responses:
-      200:
-        description: 服务正常
-    """
-    return jsonify({'status': 'healthy', 'gpu': gpu_manager.get_status()})
+@app.get("/health")
+async def health():
+    """健康检查"""
+    return {"status": "healthy", "gpu": gpu_manager.get_status()}
 
 
-@app.route('/api/gpu/status')
-def gpu_status():
-    """GPU状态查询
-    ---
-    tags: [System]
-    responses:
-      200:
-        description: GPU状态信息
-    """
-    return jsonify(gpu_manager.get_status())
+@app.get("/api/gpu/status", response_model=GPUStatus)
+async def gpu_status():
+    """GPU状态查询"""
+    return gpu_manager.get_status()
 
 
-@app.route('/api/gpu/offload', methods=['POST'])
-def gpu_offload():
-    """释放GPU显存
-    ---
-    tags: [System]
-    responses:
-      200:
-        description: 显存已释放
-    """
-    gpu_manager.force_offload()
-    return jsonify({'status': 'offloaded', 'message': 'GPU memory released'})
+@app.post("/api/gpu/offload")
+async def gpu_offload():
+    """释放GPU显存"""
+    await gpu_manager.force_offload()
+    return {"status": "offloaded", "message": "GPU memory released"}
 
 
-@app.route('/api/s2t', methods=['POST'])
-def api_s2t():
-    """语音转文本
-    ---
-    tags: [Audio Processing]
-    consumes: [multipart/form-data]
-    parameters:
-      - name: audio
-        in: formData
-        type: file
-        required: true
-        description: 音频文件 (wav/mp3/flac)
-      - name: instruction
-        in: formData
-        type: string
-        required: false
-        description: 附加指令
-    responses:
-      200:
-        description: 转换成功
-    """
-    if 'audio' not in request.files:
-        return jsonify({'error': 'No audio file'}), 400
-    
-    file = request.files['audio']
-    instruction = request.form.get('instruction')
-    
-    filename = secure_filename(f"{uuid.uuid4()}_{file.filename}")
-    filepath = os.path.join(UPLOAD_FOLDER, filename)
-    file.save(filepath)
+@app.post("/api/s2t", response_model=S2TResponse)
+async def api_s2t(
+    audio: UploadFile = File(..., description="音频文件 (wav/mp3/flac)"),
+    instruction: Optional[str] = Form(None, description="附加指令")
+):
+    """语音转文本"""
+    filename = f"{uuid.uuid4()}_{audio.filename}"
+    filepath = UPLOAD_FOLDER / filename
     
     try:
-        result = process_audio_s2t(filepath, instruction)
-        return jsonify(result)
+        content = await audio.read()
+        filepath.write_bytes(content)
+        result = await process_audio_s2t(str(filepath), instruction)
+        return S2TResponse(**result, status="success")
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
-        if os.path.exists(filepath):
-            os.remove(filepath)
+        if filepath.exists():
+            filepath.unlink()
 
 
-@app.route('/api/s2s', methods=['POST'])
-def api_s2s():
-    """语音对话 (语音转语音)
-    ---
-    tags: [Audio Processing]
-    consumes: [multipart/form-data]
-    parameters:
-      - name: audio
-        in: formData
-        type: file
-        required: true
-        description: 音频文件
-      - name: max_tokens
-        in: formData
-        type: integer
-        default: 2048
-        description: 最大生成token数
-    responses:
-      200:
-        description: 处理成功
-    """
-    if 'audio' not in request.files:
-        return jsonify({'error': 'No audio file'}), 400
-    
-    file = request.files['audio']
-    max_tokens = int(request.form.get('max_tokens', 2048))
-    
-    filename = secure_filename(f"{uuid.uuid4()}_{file.filename}")
-    filepath = os.path.join(UPLOAD_FOLDER, filename)
-    output_path = os.path.join(OUTPUT_FOLDER, f"output_{uuid.uuid4()}.wav")
-    file.save(filepath)
+@app.post("/api/s2s", response_model=S2SResponse)
+async def api_s2s(
+    audio: UploadFile = File(..., description="音频文件"),
+    max_tokens: int = Form(2048, description="最大生成token数")
+):
+    """语音对话 (语音转语音)"""
+    filename = f"{uuid.uuid4()}_{audio.filename}"
+    filepath = UPLOAD_FOLDER / filename
+    output_path = OUTPUT_FOLDER / f"output_{uuid.uuid4()}.wav"
     
     try:
-        result = process_audio_s2s(filepath, output_path, max_tokens)
-        return jsonify(result)
+        content = await audio.read()
+        filepath.write_bytes(content)
+        result = await process_audio_s2s(str(filepath), str(output_path), max_tokens)
+        return S2SResponse(**result, status="success")
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
-        if os.path.exists(filepath):
-            os.remove(filepath)
+        if filepath.exists():
+            filepath.unlink()
 
 
-@app.route('/api/function_call', methods=['POST'])
-def api_function_call():
-    """语音函数调用
-    ---
-    tags: [Audio Processing]
-    consumes: [multipart/form-data]
-    parameters:
-      - name: audio
-        in: formData
-        type: file
-        required: true
-      - name: tools
-        in: formData
-        type: string
-        required: true
-        description: JSON格式的工具定义
-    responses:
-      200:
-        description: 函数调用结果
-    """
-    if 'audio' not in request.files:
-        return jsonify({'error': 'No audio file'}), 400
+@app.post("/api/function_call")
+async def api_function_call(
+    audio: UploadFile = File(...),
+    tools: str = Form(..., description="JSON格式的工具定义")
+):
+    """语音函数调用"""
+    try:
+        tools_list = json.loads(tools)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid tools JSON")
     
-    file = request.files['audio']
-    tools_str = request.form.get('tools', '[]')
+    filename = f"{uuid.uuid4()}_{audio.filename}"
+    filepath = UPLOAD_FOLDER / filename
     
     try:
-        tools = json.loads(tools_str)
-    except:
-        return jsonify({'error': 'Invalid tools JSON'}), 400
-    
-    filename = secure_filename(f"{uuid.uuid4()}_{file.filename}")
-    filepath = os.path.join(UPLOAD_FOLDER, filename)
-    file.save(filepath)
-    
-    try:
-        result = process_audio_s2t(filepath, tools=tools)
-        return jsonify(result)
+        content = await audio.read()
+        filepath.write_bytes(content)
+        result = await process_audio_s2t(str(filepath), tools=tools_list)
+        return {**result, "status": "success"}
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
-        if os.path.exists(filepath):
-            os.remove(filepath)
+        if filepath.exists():
+            filepath.unlink()
 
 
-@app.route('/api/output/<filename>')
-def get_output(filename):
+@app.get("/api/output/{filename}")
+async def get_output(filename: str):
     """获取生成的音频文件"""
-    return send_from_directory(OUTPUT_FOLDER, filename)
+    filepath = OUTPUT_FOLDER / filename
+    if not filepath.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(filepath, media_type="audio/wav")
 
 
-# ============= UI Routes =============
+# ============= WebSocket (流式语音) =============
+@app.websocket("/ws/stream")
+async def websocket_stream(websocket: WebSocket):
+    """WebSocket 流式语音处理"""
+    await websocket.accept()
+    try:
+        while True:
+            data = await websocket.receive_bytes()
+            # TODO: 实现流式处理逻辑
+            await websocket.send_json({"status": "received", "size": len(data)})
+    except WebSocketDisconnect:
+        pass
+
+
+# ============= UI =============
 UI_HTML = '''<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -422,34 +401,30 @@ UI_HTML = '''<!DOCTYPE html>
         h1 { text-align: center; margin: 20px 0; color: var(--primary); }
         .card { background: var(--card); border-radius: 12px; padding: 24px; margin: 16px 0; }
         .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
-        .tab { padding: 12px 24px; background: var(--accent); border: none; color: var(--text); border-radius: 8px; cursor: pointer; }
+        .tab { padding: 12px 24px; background: var(--accent); border: none; color: var(--text); border-radius: 8px; cursor: pointer; transition: all 0.2s; }
         .tab.active { background: var(--primary); }
+        .tab:hover { opacity: 0.9; }
         .form-group { margin: 16px 0; }
         label { display: block; margin-bottom: 8px; font-weight: 500; }
         input, select, textarea { width: 100%; padding: 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); color: var(--text); }
-        button { padding: 12px 24px; background: var(--primary); border: none; color: white; border-radius: 8px; cursor: pointer; font-size: 16px; }
-        button:hover { opacity: 0.9; }
-        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        button { padding: 12px 24px; background: var(--primary); border: none; color: white; border-radius: 8px; cursor: pointer; font-size: 16px; transition: all 0.2s; }
+        button:hover { opacity: 0.9; transform: translateY(-1px); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
         .result { background: var(--bg); padding: 16px; border-radius: 8px; margin-top: 16px; white-space: pre-wrap; }
         .status { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: var(--accent); border-radius: 8px; margin-bottom: 16px; }
         .progress { height: 4px; background: var(--accent); border-radius: 2px; overflow: hidden; margin-top: 8px; }
         .progress-bar { height: 100%; background: var(--primary); width: 0; transition: width 0.3s; }
         .hidden { display: none; }
         audio { width: 100%; margin-top: 12px; }
-        .lang-select { position: absolute; top: 20px; right: 20px; }
+        .badge { background: var(--primary); padding: 4px 8px; border-radius: 4px; font-size: 12px; margin-left: 8px; }
     </style>
 </head>
 <body>
-    <select class="lang-select" id="langSelect" onchange="changeLang(this.value)">
-        <option value="zh-CN">简体中文</option>
-        <option value="en">English</option>
-        <option value="ja">日本語</option>
-    </select>
     <div class="container">
-        <h1>🎙️ Fun-Audio-Chat</h1>
+        <h1>🎙️ Fun-Audio-Chat <span class="badge">FastAPI</span></h1>
         <div class="status">
             <span id="gpuStatus">GPU: 检测中...</span>
-            <button onclick="offloadGPU()" id="offloadBtn">释放显存</button>
+            <button onclick="offloadGPU()">释放显存</button>
         </div>
         <div class="tabs">
             <button class="tab active" onclick="switchTab('s2t')">语音转文本</button>
@@ -501,12 +476,6 @@ UI_HTML = '''<!DOCTYPE html>
         </div>
     </div>
     <script>
-        const i18n = {
-            'zh-CN': { s2t: '语音转文本', s2s: '语音对话', fc: '函数调用', process: '开始处理', upload: '上传音频文件' },
-            'en': { s2t: 'Speech to Text', s2s: 'Speech to Speech', fc: 'Function Call', process: 'Process', upload: 'Upload Audio' },
-            'ja': { s2t: '音声からテキスト', s2s: '音声対話', fc: '関数呼び出し', process: '処理開始', upload: 'オーディオをアップロード' }
-        };
-        function changeLang(lang) { localStorage.setItem('lang', lang); }
         function switchTab(tab) {
             document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', ['s2t','s2s','fc'][i]===tab));
             document.querySelectorAll('.card').forEach(c => c.classList.add('hidden'));
@@ -529,7 +498,8 @@ UI_HTML = '''<!DOCTYPE html>
             if (!file) return alert('请选择音频文件');
             const fd = new FormData();
             fd.append('audio', file);
-            fd.append('instruction', document.getElementById('s2tInstruction').value);
+            const inst = document.getElementById('s2tInstruction').value;
+            if (inst) fd.append('instruction', inst);
             document.getElementById('s2tBtn').disabled = true;
             document.getElementById('s2tProgress').style.width = '50%';
             try {
@@ -584,21 +554,24 @@ UI_HTML = '''<!DOCTYPE html>
 </body>
 </html>'''
 
-@app.route('/')
-def index():
+@app.get("/", response_class=HTMLResponse)
+async def index():
     """Web UI首页"""
     return UI_HTML
 
 
 # ============= Main Entry =============
 if __name__ == '__main__':
+    import uvicorn
     import argparse
+    
     parser = argparse.ArgumentParser()
     parser.add_argument('--host', default='0.0.0.0')
     parser.add_argument('--port', type=int, default=8000)
+    parser.add_argument('--workers', type=int, default=1)
     args = parser.parse_args()
     
-    print(f"Starting Fun-Audio-Chat on http://{args.host}:{args.port}")
+    print(f"Starting Fun-Audio-Chat (FastAPI) on http://{args.host}:{args.port}")
     print(f"API Docs: http://{args.host}:{args.port}/docs")
     
-    app.run(host=args.host, port=args.port, threaded=True)
+    uvicorn.run("app:app", host=args.host, port=args.port, workers=args.workers, reload=False)
