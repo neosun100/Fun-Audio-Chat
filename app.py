@@ -175,6 +175,16 @@ STATIC_FOLDER.mkdir(parents=True, exist_ok=True)
 # Mount static files
 app.mount("/static", StaticFiles(directory=str(STATIC_FOLDER)), name="static")
 
+# Add no-cache headers for development
+@app.middleware("http")
+async def add_no_cache_headers(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
 
 # ============= Pydantic Models =============
 class S2TResponse(BaseModel):
