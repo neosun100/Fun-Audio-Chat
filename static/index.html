@@ -69,19 +69,45 @@
                 <span class="mode-icon">🎙️</span>
                 <span class="mode-title">Select Mode</span>
             </div>
-            <div class="mode-tabs">
-                <button class="mode-tab active" data-mode="s2t" onclick="switchMode('s2t')">
-                    <span class="tab-icon">📝</span>
-                    <span>Speech to Text</span>
-                </button>
-                <button class="mode-tab" data-mode="s2s" onclick="switchMode('s2s')">
-                    <span class="tab-icon">🗣️</span>
-                    <span>Speech to Speech</span>
-                </button>
-                <button class="mode-tab" data-mode="fc" onclick="switchMode('fc')">
-                    <span class="tab-icon">⚡</span>
-                    <span>Function Calling</span>
-                </button>
+            <!-- Core Modes -->
+            <div class="mode-group">
+                <span class="mode-group-label">Core</span>
+                <div class="mode-tabs">
+                    <button class="mode-tab active" data-mode="s2t" onclick="switchMode('s2t')">
+                        <span class="tab-icon">📝</span>
+                        <span>Speech to Text</span>
+                    </button>
+                    <button class="mode-tab" data-mode="s2s" onclick="switchMode('s2s')">
+                        <span class="tab-icon">🗣️</span>
+                        <span>Speech to Speech</span>
+                    </button>
+                    <button class="mode-tab" data-mode="fc" onclick="switchMode('fc')">
+                        <span class="tab-icon">⚡</span>
+                        <span>Function Calling</span>
+                    </button>
+                </div>
+            </div>
+            <!-- Extended Modes -->
+            <div class="mode-group">
+                <span class="mode-group-label">Extended</span>
+                <div class="mode-tabs">
+                    <button class="mode-tab" data-mode="asr" onclick="switchMode('asr')">
+                        <span class="tab-icon">🎤</span>
+                        <span>ASR Transcribe</span>
+                    </button>
+                    <button class="mode-tab" data-mode="understand" onclick="switchMode('understand')">
+                        <span class="tab-icon">🧠</span>
+                        <span>Audio Understanding</span>
+                    </button>
+                    <button class="mode-tab" data-mode="translate" onclick="switchMode('translate')">
+                        <span class="tab-icon">🌐</span>
+                        <span>Translate</span>
+                    </button>
+                    <button class="mode-tab" data-mode="summarize" onclick="switchMode('summarize')">
+                        <span class="tab-icon">📋</span>
+                        <span>Summarize</span>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -192,6 +218,43 @@
                         <label class="option-label" for="toolsDef">Tool Definitions (JSON)</label>
                         <textarea class="option-textarea" id="toolsDef" rows="4">[{"type":"function","function":{"name":"get_weather","description":"Get weather info","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}]</textarea>
                         <span class="option-hint">Define available tools in OpenAI function format</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Extended Mode Options -->
+            <div class="options-section hidden" id="translateSection">
+                <div class="section-header" onclick="toggleSection('translateOptions')">
+                    <span>🌐 Translate Options</span>
+                    <span class="toggle-icon" id="translateOptionsIcon">▼</span>
+                </div>
+                <div class="section-content" id="translateOptions">
+                    <div class="option-group">
+                        <label class="option-label" for="targetLang">Target Language</label>
+                        <select class="option-input" id="targetLang">
+                            <option value="Chinese">Chinese (中文)</option>
+                            <option value="English">English</option>
+                            <option value="Japanese">Japanese (日本語)</option>
+                            <option value="Korean">Korean (한국어)</option>
+                            <option value="French">French (Français)</option>
+                            <option value="German">German (Deutsch)</option>
+                            <option value="Spanish">Spanish (Español)</option>
+                        </select>
+                        <span class="option-hint">Select target language for translation</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="options-section hidden" id="understandSection">
+                <div class="section-header" onclick="toggleSection('understandOptions')">
+                    <span>🧠 Understanding Options</span>
+                    <span class="toggle-icon" id="understandOptionsIcon">▼</span>
+                </div>
+                <div class="section-content" id="understandOptions">
+                    <div class="option-group">
+                        <label class="option-label" for="question">Question about the audio</label>
+                        <input type="text" class="option-input" id="question" placeholder="e.g., What is the main topic? What emotion is expressed?">
+                        <span class="option-hint">Ask a specific question about the audio content</span>
                     </div>
                 </div>
             </div>

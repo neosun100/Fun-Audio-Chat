@@ -77,6 +77,31 @@ body {
     color: white;
 }
 
+/* Mode Groups */
+.mode-group {
+    margin-bottom: 16px;
+}
+
+.mode-group:last-child {
+    margin-bottom: 0;
+}
+
+.mode-group-label {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+    padding-left: 4px;
+}
+
+.mode-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 /* Header */
 .header {
     text-align: center;

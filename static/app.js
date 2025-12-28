@@ -6,7 +6,19 @@ let stats = { processing: 0, waiting: 0, completed: 0, totalTime: 0 };
 const DEFAULT_PROMPTS = {
     s2t: 'You are asked to generate text tokens.',
     s2s: 'You are asked to generate both text and speech tokens at the same time.',
-    fc: 'You are asked to generate text tokens.'
+    fc: 'You are asked to generate text tokens.',
+    asr: 'You are asked to generate text tokens.',
+    understand: 'You are asked to generate text tokens.',
+    translate: 'You are asked to generate text tokens.',
+    summarize: 'You are asked to generate text tokens.'
+};
+
+// Mode-specific instructions
+const MODE_INSTRUCTIONS = {
+    asr: 'Please help me transcribe the audio accurately.',
+    understand: '', // Will use question input
+    translate: '', // Will use target language
+    summarize: 'Please summarize the content of this audio briefly and concisely.'
 };
 
 // Initialize
@@ -83,10 +95,32 @@ function switchMode(mode) {
         tab.classList.toggle('active', tab.dataset.mode === mode);
     });
     
-    // Toggle mode-specific sections
-    document.getElementById('s2tSection').classList.toggle('hidden', mode !== 's2t');
-    document.getElementById('s2sSection').classList.toggle('hidden', mode !== 's2s');
-    document.getElementById('fcSection').classList.toggle('hidden', mode !== 'fc');
+    // Hide all mode-specific sections
+    const sections = ['s2tSection', 's2sSection', 'fcSection', 'translateSection', 'understandSection'];
+    sections.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+    });
+    
+    // Show relevant section
+    switch (mode) {
+        case 's2t':
+            document.getElementById('s2tSection').classList.remove('hidden');
+            break;
+        case 's2s':
+            document.getElementById('s2sSection').classList.remove('hidden');
+            break;
+        case 'fc':
+            document.getElementById('fcSection').classList.remove('hidden');
+            break;
+        case 'translate':
+            document.getElementById('translateSection').classList.remove('hidden');
+            break;
+        case 'understand':
+            document.getElementById('understandSection').classList.remove('hidden');
+            break;
+        // asr and summarize don't need extra options
+    }
     
     // Update default prompt for mode
     resetPrompt();
@@ -193,6 +227,7 @@ async function processAudio() {
     formData.append('repetition_penalty', params.repetition_penalty);
     formData.append('system_prompt', params.system_prompt);
     
+    // Determine endpoint and instruction based on mode
     switch (currentMode) {
         case 's2t':
             endpoint = '/api/s2t';
@@ -207,6 +242,24 @@ async function processAudio() {
         case 'fc':
             endpoint = '/api/function_call';
             formData.append('tools', document.getElementById('toolsDef').value);
+            break;
+        case 'asr':
+            endpoint = '/api/s2t';
+            formData.append('instruction', MODE_INSTRUCTIONS.asr);
+            break;
+        case 'understand':
+            endpoint = '/api/s2t';
+            const question = document.getElementById('question').value || 'What is the main content of this audio?';
+            formData.append('instruction', question);
+            break;
+        case 'translate':
+            endpoint = '/api/s2t';
+            const targetLang = document.getElementById('targetLang').value;
+            formData.append('instruction', `Please translate the content of this audio to ${targetLang}.`);
+            break;
+        case 'summarize':
+            endpoint = '/api/s2t';
+            formData.append('instruction', MODE_INSTRUCTIONS.summarize);
             break;
     }
     

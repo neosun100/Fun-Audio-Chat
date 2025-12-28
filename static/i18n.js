@@ -22,9 +22,15 @@ const i18n = {
         
         // Mode
         selectMode: 'Select Mode',
+        coreMode: 'Core',
+        extendedMode: 'Extended',
         speechToText: 'Speech to Text',
         speechToSpeech: 'Speech to Speech',
         functionCalling: 'Function Calling',
+        asrTranscribe: 'ASR Transcribe',
+        audioUnderstanding: 'Audio Understanding',
+        translate: 'Translate',
+        summarize: 'Summarize',
         
         // Upload
         dropAudio: 'Drop audio file here or click to upload',
@@ -47,6 +53,14 @@ const i18n = {
         systemPromptHint: 'Defines model behavior',
         defaultPromptS2T: 'You are asked to generate text tokens.',
         defaultPromptS2S: 'You are asked to generate both text and speech tokens at the same time.',
+        
+        // Extended Mode Options
+        translateOptions: 'Translate Options',
+        targetLanguage: 'Target Language',
+        targetLanguageHint: 'Select target language for translation',
+        understandingOptions: 'Understanding Options',
+        questionAboutAudio: 'Question about the audio',
+        questionHint: 'Ask a specific question about the audio content',
         
         // S2T Options
         s2tOptions: 'S2T Options',
@@ -115,9 +129,15 @@ const i18n = {
         
         // Mode
         selectMode: '选择模式',
+        coreMode: '核心',
+        extendedMode: '扩展',
         speechToText: '语音转文本',
         speechToSpeech: '语音对话',
         functionCalling: '函数调用',
+        asrTranscribe: 'ASR转录',
+        audioUnderstanding: '音频理解',
+        translate: '翻译',
+        summarize: '摘要',
         
         // Upload
         dropAudio: '拖拽音频文件到此处或点击上传',
@@ -140,6 +160,14 @@ const i18n = {
         systemPromptHint: '定义模型行为',
         defaultPromptS2T: 'You are asked to generate text tokens.',
         defaultPromptS2S: 'You are asked to generate both text and speech tokens at the same time.',
+        
+        // Extended Mode Options
+        translateOptions: '翻译选项',
+        targetLanguage: '目标语言',
+        targetLanguageHint: '选择翻译的目标语言',
+        understandingOptions: '理解选项',
+        questionAboutAudio: '关于音频的问题',
+        questionHint: '针对音频内容提出具体问题',
         
         // S2T Options
         s2tOptions: '语音转文本选项',
@@ -243,13 +271,24 @@ function updateUI() {
         statLabels[3].textContent = t('avgTime');
     }
     
+    // Mode group labels
+    const modeGroupLabels = document.querySelectorAll('.mode-group-label');
+    if (modeGroupLabels.length >= 2) {
+        modeGroupLabels[0].textContent = t('coreMode');
+        modeGroupLabels[1].textContent = t('extendedMode');
+    }
+    
     // Mode
     document.querySelector('.mode-title').textContent = t('selectMode');
     const modeTabs = document.querySelectorAll('.mode-tab span:last-child');
-    if (modeTabs.length >= 3) {
+    if (modeTabs.length >= 7) {
         modeTabs[0].textContent = t('speechToText');
         modeTabs[1].textContent = t('speechToSpeech');
         modeTabs[2].textContent = t('functionCalling');
+        modeTabs[3].textContent = t('asrTranscribe');
+        modeTabs[4].textContent = t('audioUnderstanding');
+        modeTabs[5].textContent = t('translate');
+        modeTabs[6].textContent = t('summarize');
     }
     
     // Upload
