@@ -69,3 +69,22 @@ htmlcov/
 # Distribution
 *.whl
 
+# Environment files (keep .env.example)
+.env
+!.env.example
+
+# Uploads
+uploads/
+
+# Temporary files
+*.tmp
+*.temp
+
+# Secrets and keys
+*.pem
+*.key
+*_secret*
+*_token*
+credentials.json
+secrets.json
+
