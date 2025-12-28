@@ -8,6 +8,12 @@
 </head>
 <body>
     <div class="container">
+        <!-- Language Switcher -->
+        <div class="lang-switcher">
+            <button class="lang-btn active" data-lang="en" onclick="switchLanguage('en')">EN</button>
+            <button class="lang-btn" data-lang="zh" onclick="switchLanguage('zh')">中文</button>
+        </div>
+
         <!-- Header -->
         <header class="header">
             <h1 class="title">Fun-Audio-Chat</h1>
@@ -104,24 +110,24 @@
                 <div class="section-content" id="commonOptions">
                     <div class="option-row">
                         <div class="option-group half">
-                            <label class="option-label">Max Tokens</label>
+                            <label class="option-label" for="maxTokens">Max Tokens</label>
                             <input type="number" class="option-input" id="maxTokens" value="512" min="64" max="4096">
                             <span class="option-hint">Controls output length (64-4096)</span>
                         </div>
                         <div class="option-group half">
-                            <label class="option-label">Temperature</label>
+                            <label class="option-label" for="temperature">Temperature</label>
                             <input type="number" class="option-input" id="temperature" value="0.8" min="0" max="2" step="0.1">
                             <span class="option-hint">Creativity (0=deterministic, 2=random)</span>
                         </div>
                     </div>
                     <div class="option-row">
                         <div class="option-group half">
-                            <label class="option-label">Top P</label>
+                            <label class="option-label" for="topP">Top P</label>
                             <input type="number" class="option-input" id="topP" value="0.9" min="0" max="1" step="0.05">
                             <span class="option-hint">Nucleus sampling (0.1-1.0)</span>
                         </div>
                         <div class="option-group half">
-                            <label class="option-label">Repetition Penalty</label>
+                            <label class="option-label" for="repetitionPenalty">Repetition Penalty</label>
                             <input type="number" class="option-input" id="repetitionPenalty" value="1.2" min="1" max="2" step="0.1">
                             <span class="option-hint">Avoid repetition (1.0-2.0)</span>
                         </div>
@@ -139,7 +145,7 @@
                     <div class="option-group">
                         <label class="option-label">System Prompt <button class="btn-reset" onclick="resetPrompt()">Reset</button></label>
                         <textarea class="option-textarea" id="systemPrompt" rows="3">You are asked to generate text tokens.</textarea>
-                        <span class="option-hint">Defines model behavior. Default: "You are asked to generate text tokens."</span>
+                        <span class="option-hint">Defines model behavior</span>
                     </div>
                 </div>
             </div>
@@ -152,7 +158,7 @@
                 </div>
                 <div class="section-content" id="s2tOptions">
                     <div class="option-group">
-                        <label class="option-label">Additional Instruction (Optional)</label>
+                        <label class="option-label" for="instruction">Additional Instruction (Optional)</label>
                         <input type="text" class="option-input" id="instruction" placeholder="e.g., Summarize briefly, Translate to Chinese, Answer in 50 words...">
                         <span class="option-hint">Add specific instructions to control output</span>
                     </div>
@@ -183,7 +189,7 @@
                 </div>
                 <div class="section-content" id="fcOptions">
                     <div class="option-group">
-                        <label class="option-label">Tool Definitions (JSON)</label>
+                        <label class="option-label" for="toolsDef">Tool Definitions (JSON)</label>
                         <textarea class="option-textarea" id="toolsDef" rows="4">[{"type":"function","function":{"name":"get_weather","description":"Get weather info","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}]</textarea>
                         <span class="option-hint">Define available tools in OpenAI function format</span>
                     </div>
@@ -230,6 +236,7 @@
             </span>
         </footer>
     </div>
+    <script src="/static/i18n.js"></script>
     <script src="/static/app.js"></script>
 </body>
 </html>

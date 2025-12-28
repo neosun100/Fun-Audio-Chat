@@ -11,6 +11,10 @@ const DEFAULT_PROMPTS = {
 
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
+    // Initialize language from localStorage
+    const savedLang = localStorage.getItem('lang') || 'en';
+    switchLanguage(savedLang);
+    
     checkGPUStatus();
     setInterval(checkGPUStatus, 10000);
     setupDragDrop();
@@ -42,7 +46,7 @@ async function checkGPUStatus() {
         const res = await fetch('/api/gpu/status');
         const data = await res.json();
         
-        document.getElementById('modelStatus').textContent = data.model_loaded ? 'Fun-Audio-Chat 8B' : 'Not Loaded';
+        document.getElementById('modelStatus').textContent = data.model_loaded ? 'Fun-Audio-Chat 8B' : t('notLoaded');
         document.getElementById('modelStatus').className = 'status-value' + (data.model_loaded ? ' loaded' : '');
         
         if (data.gpu) {
@@ -51,14 +55,14 @@ async function checkGPUStatus() {
             document.getElementById('vramTotal').textContent = data.gpu.memory_reserved || '-';
         }
     } catch (e) {
-        document.getElementById('modelStatus').textContent = 'Connection Error';
+        document.getElementById('modelStatus').textContent = t('connectionError');
     }
 }
 
 async function offloadGPU() {
     const btn = document.getElementById('unloadBtn');
     btn.disabled = true;
-    btn.textContent = 'Unloading...';
+    btn.textContent = t('unloading');
     
     try {
         await fetch('/api/gpu/offload', { method: 'POST' });
@@ -68,7 +72,7 @@ async function offloadGPU() {
     }
     
     btn.disabled = false;
-    btn.textContent = 'Unload';
+    btn.textContent = t('unload');
 }
 
 // Mode Switching
@@ -122,7 +126,7 @@ function handleFileSelect(event) {
 
 function handleFile(file) {
     if (!file.type.startsWith('audio/')) {
-        alert('Please select an audio file');
+        alert(t('selectAudioFile'));
         return;
     }
     
@@ -159,7 +163,7 @@ function getGenerationParams() {
 // Process Audio
 async function processAudio() {
     if (!selectedFile) {
-        alert('Please select an audio file first');
+        alert(t('selectAudioFirst'));
         return;
     }
     
@@ -211,7 +215,7 @@ async function processAudio() {
     const progressInterval = setInterval(() => {
         prog = Math.min(prog + Math.random() * 10, 90);
         progressFill.style.width = prog + '%';
-        progressText.textContent = `Processing... ${Math.round(prog)}%`;
+        progressText.textContent = t('processingProgress') + ' ' + Math.round(prog) + '%';
     }, 500);
     
     try {
@@ -220,7 +224,7 @@ async function processAudio() {
         
         clearInterval(progressInterval);
         progressFill.style.width = '100%';
-        progressText.textContent = 'Complete!';
+        progressText.textContent = t('complete');
         
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
         stats.processing--;
@@ -234,7 +238,7 @@ async function processAudio() {
             resultCard.classList.remove('hidden');
             
             if (data.error || data.detail) {
-                document.getElementById('resultContent').textContent = `Error: ${data.error || data.detail}`;
+                document.getElementById('resultContent').textContent = t('error') + ': ' + (data.error || data.detail);
             } else {
                 document.getElementById('resultContent').textContent = data.text || JSON.stringify(data, null, 2);
             }
@@ -262,7 +266,7 @@ async function processAudio() {
         
         progress.classList.add('hidden');
         resultCard.classList.remove('hidden');
-        document.getElementById('resultContent').textContent = `Error: ${e.message}`;
+        document.getElementById('resultContent').textContent = t('error') + ': ' + e.message;
     }
     
     btn.disabled = false;
@@ -274,22 +278,22 @@ function showTimingInfo(timings) {
     const timingGrid = document.getElementById('timingGrid');
     
     const items = [
-        { label: 'Audio', value: (timings.audio_duration || 0).toFixed(1) + 's' },
-        { label: 'Preprocess', value: (timings.preprocess || 0).toFixed(2) + 's' },
-        { label: 'Generate', value: (timings.generate || 0).toFixed(1) + 's' },
-        { label: 'Total', value: (timings.total || 0).toFixed(1) + 's' },
-        { label: 'Input Tokens', value: timings.input_tokens || '-' },
-        { label: 'Output Tokens', value: timings.output_tokens || '-' },
+        { label: t('audio'), value: (timings.audio_duration || 0).toFixed(1) + 's' },
+        { label: t('preprocess'), value: (timings.preprocess || 0).toFixed(2) + 's' },
+        { label: t('generate'), value: (timings.generate || 0).toFixed(1) + 's' },
+        { label: t('total'), value: (timings.total || 0).toFixed(1) + 's' },
+        { label: t('inputTokens'), value: timings.input_tokens || '-' },
+        { label: t('outputTokens'), value: timings.output_tokens || '-' },
     ];
     
     if (timings.tts_synthesis) {
-        items.push({ label: 'TTS', value: timings.tts_synthesis.toFixed(1) + 's' });
+        items.push({ label: t('tts'), value: timings.tts_synthesis.toFixed(1) + 's' });
     }
     
     // Calculate speed
     if (timings.output_tokens && timings.generate) {
         const speed = (timings.output_tokens / timings.generate).toFixed(1);
-        items.push({ label: 'Speed', value: speed + ' tok/s' });
+        items.push({ label: t('speed'), value: speed + ' tok/s' });
     }
     
     timingGrid.innerHTML = items.map(item => `
@@ -315,7 +319,7 @@ function copyResult() {
     const content = document.getElementById('resultContent').textContent;
     navigator.clipboard.writeText(content).then(() => {
         const btn = document.querySelector('.btn-copy');
-        btn.textContent = '✓ Copied!';
-        setTimeout(() => btn.textContent = '📋 Copy', 2000);
+        btn.textContent = '✓ ' + t('copied');
+        setTimeout(() => btn.textContent = '📋 ' + t('copy'), 2000);
     });
 }
