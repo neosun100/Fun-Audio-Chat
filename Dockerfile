@@ -37,7 +37,10 @@ RUN git config --global --add safe.directory /app && \
     git submodule update --init --recursive 2>/dev/null || true
 
 # Create directories
-RUN mkdir -p /app/pretrained_models /app/saves /app/output /app/logs /app/uploads
+RUN mkdir -p /app/pretrained_models /app/saves /app/output /app/logs /app/uploads /app/static
+
+# Copy static files
+COPY static/ /app/static/
 
 # Download models (All-in-One)
 RUN python -c "from huggingface_hub import snapshot_download; \
@@ -51,6 +54,7 @@ ENV MODEL_PATH=/app/pretrained_models/Fun-Audio-Chat-8B
 ENV TTS_MODEL_PATH=/app/pretrained_models/Fun-CosyVoice3-0.5B-2512
 ENV UPLOAD_FOLDER=/app/uploads
 ENV OUTPUT_FOLDER=/app/output
+ENV STATIC_FOLDER=/app/static
 
 EXPOSE 8000 8001
 

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fun-Audio-Chat - AI Voice Assistant</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1 class="title">Fun-Audio-Chat</h1>
+            <p class="subtitle">AI-Powered Large Audio Language Model for Natural Voice Interactions</p>
+        </header>
+
+        <!-- GPU Status Card -->
+        <div class="status-card gradient-border">
+            <div class="status-left">
+                <span class="status-label">Current Model</span>
+                <span class="status-value" id="modelStatus">Loading...</span>
+            </div>
+            <div class="status-metrics">
+                <div class="metric">
+                    <span class="metric-value" id="gpuName">-</span>
+                    <span class="metric-label">GPU</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-value" id="vramUsed">-</span>
+                    <span class="metric-label">VRAM Used</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-value" id="vramTotal">-</span>
+                    <span class="metric-label">VRAM Total</span>
+                </div>
+            </div>
+            <button class="btn-unload" id="unloadBtn" onclick="offloadGPU()">Unload</button>
+        </div>
+
+        <!-- Stats Card -->
+        <div class="stats-card gradient-border-blue">
+            <div class="stat">
+                <span class="stat-value" id="processing">0</span>
+                <span class="stat-label">Processing</span>
+            </div>
+            <div class="stat">
+                <span class="stat-value cyan" id="waiting">0</span>
+                <span class="stat-label">Waiting</span>
+            </div>
+            <div class="stat">
+                <span class="stat-value" id="completed">0</span>
+                <span class="stat-label">Completed</span>
+            </div>
+            <div class="stat">
+                <span class="stat-value cyan" id="avgTime">0s</span>
+                <span class="stat-label">Avg Time</span>
+            </div>
+        </div>
+
+        <!-- Mode Selection -->
+        <div class="mode-card">
+            <div class="mode-header">
+                <span class="mode-icon">🎙️</span>
+                <span class="mode-title">Select Mode</span>
+            </div>
+            <div class="mode-tabs">
+                <button class="mode-tab active" data-mode="s2t" onclick="switchMode('s2t')">
+                    <span class="tab-icon">📝</span>
+                    <span>Speech to Text</span>
+                </button>
+                <button class="mode-tab" data-mode="s2s" onclick="switchMode('s2s')">
+                    <span class="tab-icon">🗣️</span>
+                    <span>Speech to Speech</span>
+                </button>
+                <button class="mode-tab" data-mode="fc" onclick="switchMode('fc')">
+                    <span class="tab-icon">⚡</span>
+                    <span>Function Calling</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Upload Section -->
+        <div class="upload-card">
+            <div class="upload-zone" id="uploadZone" onclick="document.getElementById('audioInput').click()">
+                <input type="file" id="audioInput" accept="audio/*" hidden onchange="handleFileSelect(event)">
+                <div class="upload-icon">🎵</div>
+                <div class="upload-text">Drop audio file here or click to upload</div>
+                <div class="upload-hint">Supports WAV, MP3, FLAC, M4A</div>
+            </div>
+            <div class="file-info hidden" id="fileInfo">
+                <span class="file-name" id="fileName"></span>
+                <button class="btn-remove" onclick="removeFile()">✕</button>
+            </div>
+        </div>
+
+        <!-- Options Panel -->
+        <div class="options-card" id="optionsPanel">
+            <div class="option-group" id="s2tOptions">
+                <label class="option-label">Additional Instruction (Optional)</label>
+                <input type="text" class="option-input" id="instruction" placeholder="e.g., Summarize this audio, Translate to English...">
+            </div>
+            <div class="option-group hidden" id="s2sOptions">
+                <label class="option-label">Max Tokens</label>
+                <input type="number" class="option-input" id="maxTokens" value="2048" min="128" max="4096">
+            </div>
+            <div class="option-group hidden" id="fcOptions">
+                <label class="option-label">Tool Definitions (JSON)</label>
+                <textarea class="option-textarea" id="toolsDef" rows="4">[{"type":"function","function":{"name":"get_weather","description":"Get weather info","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}]</textarea>
+            </div>
+        </div>
+
+        <!-- Process Button -->
+        <button class="btn-process" id="processBtn" onclick="processAudio()">
+            <span class="btn-icon">▶</span>
+            <span>Process Audio</span>
+        </button>
+
+        <!-- Progress -->
+        <div class="progress-container hidden" id="progressContainer">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <span class="progress-text" id="progressText">Processing...</span>
+        </div>
+
+        <!-- Result Section -->
+        <div class="result-card hidden" id="resultCard">
+            <div class="result-header">
+                <span class="result-icon">✨</span>
+                <span class="result-title">Result</span>
+                <button class="btn-copy" onclick="copyResult()">📋 Copy</button>
+            </div>
+            <div class="result-content" id="resultContent"></div>
+            <audio class="result-audio hidden" id="resultAudio" controls></audio>
+        </div>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <span>Powered by Fun-Audio-Chat 8B</span>
+            <span class="footer-links">
+                <a href="/docs" target="_blank">API Docs</a>
+                <a href="/redoc" target="_blank">ReDoc</a>
+            </span>
+        </footer>
+    </div>
+    <script src="/static/app.js"></script>
+</body>
+</html>
